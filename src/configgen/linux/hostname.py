@@ -1,39 +1,14 @@
-#!/usr/bin/env python3
+"""Render the per-VM hostname first-boot script (Linux bash).
+
+Pure: hostname in, script string out. The value is baked into a `cfg` block and
+applied on first boot via hostnamectl; the script does not reboot. Validation and
+file output are the caller's concern (see configgen.render_hostname and the CLI).
 """
-hostname.py — Generate the per-VM hostname first-boot script (Linux).
-
-Emits a bash script that, on first boot, sets the machine hostname via
-hostnamectl and keeps /etc/hostname and the 127.0.1.1 line of /etc/hosts in
-sync. The value is validated here (generation time) and baked into the script
-as a `cfg` block. The script does NOT reboot: the first-boot runner owns the
-single reboot after all scripts succeed.
-
-This tool only writes the .sh. Pack it into a config ISO with
-pack_scripts_into_iso.py, which also writes the firstboot.manifest the runner
-uses to find the disc:
-
-  ./linux-server/hostname.py -n web01 -o 10-hostname.sh
-  ../vm-deployment-automation/pack_scripts_into_iso.py 10-hostname.sh 20-network.sh -o isos/web01-config.iso
-"""
-
-import argparse
-from pathlib import Path
-
-from configgen.validators import validate_hostname_rfc
-
-DEFAULT_SCRIPT_NAME = "10-hostname.sh"
 
 
 def _sh_literal(value: str) -> str:
     """Render a Python string as a POSIX single-quoted shell literal (escape ')."""
     return "'" + str(value).replace("'", "'\\''") + "'"
-
-
-def _build_cfg_block(args: argparse.Namespace) -> str:
-    lines = [
-        f"hostname={_sh_literal(args.hostname)}",
-    ]
-    return "\n".join(lines)
 
 
 # The script writes progress to stdout (captured by the runner into
@@ -69,49 +44,7 @@ echo "hostname: set to '$hostname' (no reboot -- runner owns it)."
 """
 
 
-def render_hostname_script(args: argparse.Namespace) -> str:
-    return _SCRIPT_TEMPLATE.format(cfg_block=_build_cfg_block(args))
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="hostname.py",
-        description=(
-            "Generate the per-VM hostname first-boot script (a .sh) for Linux.\n"
-            "Pack it into a config ISO with pack_scripts_into_iso.py. The Linux\n"
-            "first-boot runner runs it as root to set the machine hostname."
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "Examples:\n"
-            "  %(prog)s -n web01 -o 10-hostname.sh\n"
-            "  ../vm-deployment-automation/pack_scripts_into_iso.py 10-hostname.sh 20-network.sh "
-            "-o isos/web01-config.iso"
-        ),
-    )
-    parser.add_argument(
-        "-n", "--hostname", required=True, type=validate_hostname_rfc,
-        metavar="HOSTNAME", help="VM hostname (RFC 1123).",
-    )
-    parser.add_argument(
-        "-o", "--output", default=DEFAULT_SCRIPT_NAME,
-        metavar="FILE",
-        help=f"Output .sh path. Defaults to {DEFAULT_SCRIPT_NAME} in the current directory.",
-    )
-    return parser
-
-
-def main() -> None:
-    args = build_parser().parse_args()
-    output_path = Path(args.output)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(render_hostname_script(args), encoding="utf-8")
-
-    print(f"Script written to: {output_path}")
-    print(f"  hostname    = {args.hostname}")
-    print("\nNext: pack it into an ISO with")
-    print(f"  ../vm-deployment-automation/pack_scripts_into_iso.py {output_path} -o isos/{args.hostname}-config.iso")
-
-
-if __name__ == "__main__":
-    main()
+def render(hostname: str) -> str:
+    """Return the hostname first-boot bash script for the given hostname."""
+    cfg_block = f"hostname={_sh_literal(hostname)}"
+    return _SCRIPT_TEMPLATE.format(cfg_block=cfg_block)

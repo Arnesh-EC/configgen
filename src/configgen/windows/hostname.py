@@ -1,37 +1,14 @@
-#!/usr/bin/env python3
+"""Render the per-VM hostname first-boot script (Windows PowerShell).
+
+Pure: hostname in, script string out. The value is baked into a `$cfg` hashtable
+and applied on first boot (Rename-Computer with a registry fallback); the script
+does not reboot. Validation and file output are the caller's concern.
 """
-hostname.py — Generate the per-VM hostname first-boot script.
-
-Emits a PowerShell script that, on first boot, sets the machine hostname — the
-rename logic that used to live alongside the network config inside
-gen_network_script.py. The value is validated here (generation time) and baked
-into the script as a `$cfg` hashtable. The script does NOT reboot: FirstBoot.ps1
-(the runner) owns the single reboot after all scripts succeed.
-
-This tool only writes the .ps1. Pack it into a config ISO with
-pack_scripts_into_iso.py, which also writes the firstboot.manifest the runner
-uses to find the disc:
-
-  ./windows-server/hostname.py -n dc01 -o 10-hostname.ps1
-  ../vm-deployment-automation/pack_scripts_into_iso.py 10-hostname.ps1 20-network.ps1 -o isos/dc01-config.iso
-"""
-
-import argparse
-from pathlib import Path
-
-from configgen.validators import validate_hostname_rfc
-
-DEFAULT_SCRIPT_NAME = "10-hostname.ps1"
 
 
 def _ps_literal(value: str) -> str:
     """Render a Python string as a PowerShell single-quoted literal (escape ')."""
     return "'" + str(value).replace("'", "''") + "'"
-
-
-def _build_cfg_block(args: argparse.Namespace) -> str:
-    lines = [f"    hostname = {_ps_literal(args.hostname)}"]
-    return "$cfg = @{\n" + "\n".join(lines) + "\n}"
 
 
 # The apply-logic below is ported verbatim from the original FirstBoot.ps1
@@ -103,49 +80,7 @@ Write-Output "hostname: configuration applied (no reboot -- runner owns it)."
 """
 
 
-def render_hostname_script(args: argparse.Namespace) -> str:
-    return _SCRIPT_TEMPLATE.format(cfg_block=_build_cfg_block(args))
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="hostname.py",
-        description=(
-            "Generate the per-VM hostname first-boot script (a .ps1).\n"
-            "Pack it into a config ISO with pack_scripts_into_iso.py. FirstBoot.ps1\n"
-            "runs it as SYSTEM on first boot to stage the machine hostname."
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "Examples:\n"
-            "  %(prog)s -n dc01 -o 10-hostname.ps1\n"
-            "  ../vm-deployment-automation/pack_scripts_into_iso.py 10-hostname.ps1 20-network.ps1 "
-            "-o isos/dc01-config.iso"
-        ),
-    )
-    parser.add_argument(
-        "-n", "--hostname", required=True, type=validate_hostname_rfc,
-        metavar="HOSTNAME", help="VM hostname (RFC 1123).",
-    )
-    parser.add_argument(
-        "-o", "--output", default=DEFAULT_SCRIPT_NAME,
-        metavar="FILE",
-        help=f"Output .ps1 path. Defaults to {DEFAULT_SCRIPT_NAME} in the current directory.",
-    )
-    return parser
-
-
-def main() -> None:
-    args = build_parser().parse_args()
-    output_path = Path(args.output)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(render_hostname_script(args), encoding="utf-8")
-
-    print(f"Script written to: {output_path}")
-    print(f"  hostname    = {args.hostname}")
-    print("\nNext: pack it into an ISO with")
-    print(f"  ../vm-deployment-automation/pack_scripts_into_iso.py {output_path} -o isos/{args.hostname}-config.iso")
-
-
-if __name__ == "__main__":
-    main()
+def render(hostname: str) -> str:
+    """Return the hostname first-boot PowerShell script for the given hostname."""
+    cfg_block = "$cfg = @{\n" + f"    hostname = {_ps_literal(hostname)}" + "\n}"
+    return _SCRIPT_TEMPLATE.format(cfg_block=cfg_block)

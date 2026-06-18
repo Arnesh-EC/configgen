@@ -1,32 +1,11 @@
-#!/usr/bin/env python3
-"""
-network.py — Generate the per-VM network first-boot script.
+"""Render the per-VM network first-boot script (Windows PowerShell).
 
-Emits a PowerShell script that, on first boot, configures the primary network
-adapter — either a static IP (address, subnet prefix, gateway, DNS) or DHCP.
-The values are validated here (generation time) and baked into the script as a
-`$cfg` hashtable. The script does NOT reboot: FirstBoot.ps1 (the runner) owns
-the single reboot after all scripts succeed. Hostname is configured separately
-by hostname.py.
-
-This tool only writes the .ps1. Pack it into a config ISO with
-pack_scripts_into_iso.py, which also writes the firstboot.manifest the runner
-uses to find the disc:
-
-  # static
-  ./windows-server/network.py --ip 192.168.1.50 --prefix 24 \\
-      --gateway 192.168.1.1 --dns1 192.168.1.10 -o 20-network.ps1
-  # dhcp
-  ./windows-server/network.py --dhcp -o 20-network.ps1
-  ../vm-deployment-automation/pack_scripts_into_iso.py 10-hostname.ps1 20-network.ps1 -o isos/dc01-config.iso
+Pure: a validated NetworkConfig in, script string out. Configures the primary
+adapter for a static IP or DHCP on first boot; the script does not reboot.
+Validation and file output are the caller's concern.
 """
 
-import argparse
-from pathlib import Path
-
-from configgen.validators import validate_ipv4, validate_prefix
-
-DEFAULT_SCRIPT_NAME = "20-network.ps1"
+from configgen.models import NetworkConfig
 
 
 def _ps_literal(value: str) -> str:
@@ -34,23 +13,22 @@ def _ps_literal(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def _build_cfg_block(args: argparse.Namespace) -> str:
-    mode = "dhcp" if args.dhcp else "static"
-    lines = [f"    mode       = {_ps_literal(mode)}"]
-    if not args.dhcp:
+def _build_cfg_block(cfg: NetworkConfig) -> str:
+    lines = [f"    mode       = {_ps_literal(cfg.mode)}"]
+    if cfg.mode == "static":
         lines += [
-            f"    ip         = {_ps_literal(args.ip)}",
-            f"    prefix     = {int(args.prefix)}",
-            f"    gateway    = {_ps_literal(args.gateway)}",
+            f"    ip         = {_ps_literal(cfg.ip)}",
+            f"    prefix     = {int(cfg.prefix)}",
+            f"    gateway    = {_ps_literal(cfg.gateway)}",
         ]
     # DNS is optional in DHCP mode (falls back to DHCP-provided servers) and
-    # required in static mode (enforced at parse time).
-    if args.dns1 is not None:
-        lines.append(f"    dns1       = {_ps_literal(args.dns1)}")
-    if args.dns2 is not None:
-        lines.append(f"    dns2       = {_ps_literal(args.dns2)}")
-    if args.dns_suffix is not None:
-        lines.append(f"    dns_suffix = {_ps_literal(args.dns_suffix)}")
+    # required in static mode (enforced by NetworkConfig).
+    if cfg.dns1 is not None:
+        lines.append(f"    dns1       = {_ps_literal(cfg.dns1)}")
+    if cfg.dns2 is not None:
+        lines.append(f"    dns2       = {_ps_literal(cfg.dns2)}")
+    if cfg.dns_suffix is not None:
+        lines.append(f"    dns_suffix = {_ps_literal(cfg.dns_suffix)}")
     return "$cfg = @{\n" + "\n".join(lines) + "\n}"
 
 
@@ -162,118 +140,6 @@ Write-Output "network: configuration applied (no reboot -- runner owns it)."
 """
 
 
-def render_network_script(args: argparse.Namespace) -> str:
-    return _SCRIPT_TEMPLATE.format(cfg_block=_build_cfg_block(args))
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="network.py",
-        description=(
-            "Generate the per-VM network first-boot script (a .ps1).\n"
-            "Configures the primary adapter for a static IP or DHCP. Pack it into\n"
-            "a config ISO with pack_scripts_into_iso.py. FirstBoot.ps1 runs it as\n"
-            "SYSTEM on first boot."
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "Examples:\n"
-            "  %(prog)s --ip 192.168.1.50 --prefix 24 "
-            "--gateway 192.168.1.1 --dns1 192.168.1.10 -o 20-network.ps1\n"
-            "  %(prog)s --dhcp -o 20-network.ps1\n"
-            "  %(prog)s --dhcp --dns1 192.168.1.10 --dns-suffix corp.example.com "
-            "-o 20-network.ps1\n"
-            "  ../vm-deployment-automation/pack_scripts_into_iso.py 10-hostname.ps1 20-network.ps1 "
-            "-o isos/dc01-config.iso"
-        ),
-    )
-    parser.add_argument(
-        "--dhcp", action="store_true",
-        help="Configure the adapter via DHCP instead of a static IP. "
-             "Makes --ip/--prefix/--gateway irrelevant and --dns1 optional.",
-    )
-    parser.add_argument(
-        "--ip", type=validate_ipv4,
-        metavar="ADDR", help="Static IPv4 address (dotted-quad). Required unless --dhcp.",
-    )
-    parser.add_argument(
-        "--prefix", type=validate_prefix,
-        metavar="LEN", help="Subnet prefix length (1-32). Required unless --dhcp.",
-    )
-    parser.add_argument(
-        "--gateway", type=validate_ipv4,
-        metavar="ADDR", help="Default gateway IPv4 address. Required unless --dhcp.",
-    )
-    parser.add_argument(
-        "--dns1", default=None, type=validate_ipv4,
-        metavar="ADDR", help="Primary DNS server IPv4 address. "
-                             "Required for static; optional override for DHCP.",
-    )
-    parser.add_argument(
-        "--dns2", default=None, type=validate_ipv4,
-        metavar="ADDR", help="Secondary DNS server IPv4 address (optional).",
-    )
-    parser.add_argument(
-        "--dns-suffix", default=None,
-        metavar="SUFFIX", help="DNS search suffix, e.g. corp.example.com (optional).",
-    )
-    parser.add_argument(
-        "-o", "--output", default=DEFAULT_SCRIPT_NAME,
-        metavar="FILE",
-        help=f"Output .ps1 path. Defaults to {DEFAULT_SCRIPT_NAME} in the current directory.",
-    )
-    return parser
-
-
-def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """Enforce the static/DHCP argument contract argparse can't express directly."""
-    if args.dhcp:
-        conflicting = [
-            name for name, val in (("--ip", args.ip), ("--prefix", args.prefix),
-                                    ("--gateway", args.gateway))
-            if val is not None
-        ]
-        if conflicting:
-            parser.error(f"{', '.join(conflicting)} cannot be used with --dhcp.")
-        if args.dns2 is not None and args.dns1 is None:
-            parser.error("--dns2 requires --dns1.")
-    else:
-        missing = [
-            name for name, val in (("--ip", args.ip), ("--prefix", args.prefix),
-                                    ("--gateway", args.gateway), ("--dns1", args.dns1))
-            if val is None
-        ]
-        if missing:
-            parser.error(
-                f"static mode requires {', '.join(missing)} (or pass --dhcp)."
-            )
-
-
-def main() -> None:
-    parser = build_parser()
-    args = parser.parse_args()
-    _validate_args(parser, args)
-
-    output_path = Path(args.output)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(render_network_script(args), encoding="utf-8")
-
-    print(f"Script written to: {output_path}")
-    if args.dhcp:
-        print("  mode        = dhcp")
-    else:
-        print("  mode        = static")
-        print(f"  ip/prefix   = {args.ip}/{args.prefix}")
-        print(f"  gateway     = {args.gateway}")
-    if args.dns1 is not None:
-        print(f"  dns1        = {args.dns1}")
-    if args.dns2 is not None:
-        print(f"  dns2        = {args.dns2}")
-    if args.dns_suffix is not None:
-        print(f"  dns-suffix  = {args.dns_suffix}")
-    print("\nNext: pack it into an ISO with")
-    print(f"  ../vm-deployment-automation/pack_scripts_into_iso.py {output_path} -o isos/<hostname>-config.iso")
-
-
-if __name__ == "__main__":
-    main()
+def render(cfg: NetworkConfig) -> str:
+    """Return the network first-boot PowerShell script for the given config."""
+    return _SCRIPT_TEMPLATE.format(cfg_block=_build_cfg_block(cfg))
