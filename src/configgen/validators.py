@@ -15,6 +15,9 @@ class ValidationError(ValueError):
 
 
 _LABEL_RE = re.compile(r"^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$")
+# Account name: start with a letter or underscore, then letters/digits/._- .
+# Permissive enough for both Linux logins (root) and Windows accounts (Administrator).
+_USERNAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9._-]*$")
 
 
 def validate_hostname_rfc(value: str) -> str:
@@ -54,3 +57,27 @@ def validate_prefix(value) -> int:
     if not 1 <= n <= 32:
         raise ValidationError(f"Invalid prefix '{value}': must be between 1 and 32.")
     return n
+
+
+def validate_username(value: str) -> str:
+    """Local account name to reset; permissive across Linux and Windows conventions."""
+    if not value:
+        raise ValidationError("Username must not be empty.")
+    if len(value) > 32:
+        raise ValidationError(f"Username too long ({len(value)} chars, max 32).")
+    if not _USERNAME_RE.match(value):
+        raise ValidationError(
+            f"Invalid username '{value}': must start with a letter or underscore and "
+            "contain only letters, digits, '.', '-' or '_'."
+        )
+    return value
+
+
+def validate_password(value: str) -> str:
+    """Reject empty passwords and characters that can't be safely baked into a script."""
+    if not value:
+        raise ValidationError("Password must not be empty.")
+    for char, name in (("\n", "newline"), ("\r", "carriage return"), ("\x00", "null byte")):
+        if char in value:
+            raise ValidationError(f"Password must not contain a {name}.")
+    return value
