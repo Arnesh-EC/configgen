@@ -1,9 +1,9 @@
 [project]
 name = "configgen"
-version = "0.1.0"
+version = "0.2.0"
 description = "Generate per-VM hostname/network first-boot config scripts (Linux shell, Windows PowerShell)."
 requires-python = ">=3.14"
-dependencies = []
+dependencies = ["tomli-w>=1.0.0"]
 
 [build-system]
 requires = ["hatchling"]
