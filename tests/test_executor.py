@@ -1,4 +1,4 @@
-"""Tests for the orchestrator.toml renderer.
+"""Tests for the executor.toml renderer.
 
 Run with ``python -m pytest`` from the repo root (needs ``src`` importable, e.g.
 ``PYTHONPATH=src`` or an editable install).

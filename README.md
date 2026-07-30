@@ -1,8 +1,8 @@
 # configgen
 
 Generate per-VM first-boot configuration scripts — hostname and network — for Linux
-(shell) and Windows Server (PowerShell), plus the pki-orchestrator agent's
-`orchestrator.toml` config (`render_orchestrator_config`). Depends only on `tomli-w`
+(shell) and Windows Server (PowerShell), plus the pki-executor agent's
+`executor.toml` config (`render_executor_config`). Depends only on `tomli-w`
 (for injection-safe TOML serialization).
 
 Values are validated at generation time and baked into the emitted script, which is later

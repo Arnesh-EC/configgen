@@ -1,8 +1,8 @@
-"""Render the pki-orchestrator agent's ``orchestrator.toml`` config file.
+"""Render the pki-executor agent's ``executor.toml`` config file.
 
 Unlike the hostname/network/password renderers (which emit first-boot *scripts*),
 this emits the agent's own TOML config, baked onto the boot ISO so the agent can
-authenticate its phone-home (see pki-orchestrator's ``config.rs``).
+authenticate its phone-home (see pki-executor's ``config.rs``).
 
 It carries only identity/backend/service — **not** per-template provisioning
 inputs. Those live in the backend (keyed by vm_id) and are dispatched to the
@@ -29,7 +29,7 @@ _ROLES = ("operator", "guest")
 
 @dataclass(frozen=True)
 class ExecutorAgentConfig:
-    """Inputs for one VM's ``orchestrator.toml`` (identity + backend only)."""
+    """Inputs for one VM's ``executor.toml`` (identity + backend only)."""
 
     vm_id: str
     agent_token: str
@@ -39,7 +39,7 @@ class ExecutorAgentConfig:
 
 
 def render_executor_config(cfg: ExecutorAgentConfig) -> str:
-    """Render ``cfg`` to ``orchestrator.toml`` text; validates ids/url/role."""
+    """Render ``cfg`` to ``executor.toml`` text; validates ids/url/role."""
     if not cfg.vm_id or not _ID_RE.match(cfg.vm_id):
         raise ValidationError(f"Invalid executor vm_id '{cfg.vm_id}'.")
     if not cfg.agent_token:
