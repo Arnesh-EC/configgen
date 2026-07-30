@@ -11,7 +11,7 @@ from configgen.windows import hostname as _windows_hostname
 from configgen.windows import network as _windows_network
 from configgen.windows import password as _windows_password
 from configgen.models import NetworkConfig
-from configgen.orchestrator import (
+from configgen.executor import (
     OrchestratorAgentConfig,
     render_orchestrator_config,
 )
