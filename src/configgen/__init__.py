@@ -12,8 +12,8 @@ from configgen.windows import network as _windows_network
 from configgen.windows import password as _windows_password
 from configgen.models import NetworkConfig
 from configgen.executor import (
-    OrchestratorAgentConfig,
-    render_orchestrator_config,
+    ExecutorAgentConfig,
+    render_executor_config,
 )
 from configgen.validators import (
     ValidationError,
@@ -70,12 +70,12 @@ def render_password(platform: str, username: str, password: str) -> str:
 
 __all__ = [
     "PLATFORMS",
+    "ExecutorAgentConfig",
     "NetworkConfig",
-    "OrchestratorAgentConfig",
     "ValidationError",
+    "render_executor_config",
     "render_hostname",
     "render_network",
-    "render_orchestrator_config",
     "render_password",
     "validate_hostname_rfc",
     "validate_ipv4",

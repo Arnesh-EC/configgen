@@ -28,7 +28,7 @@ _ROLES = ("operator", "guest")
 
 
 @dataclass(frozen=True)
-class OrchestratorAgentConfig:
+class ExecutorAgentConfig:
     """Inputs for one VM's ``orchestrator.toml`` (identity + backend only)."""
 
     vm_id: str
@@ -38,12 +38,12 @@ class OrchestratorAgentConfig:
     log_level: str = "info"
 
 
-def render_orchestrator_config(cfg: OrchestratorAgentConfig) -> str:
+def render_executor_config(cfg: ExecutorAgentConfig) -> str:
     """Render ``cfg`` to ``orchestrator.toml`` text; validates ids/url/role."""
     if not cfg.vm_id or not _ID_RE.match(cfg.vm_id):
-        raise ValidationError(f"Invalid orchestrator vm_id '{cfg.vm_id}'.")
+        raise ValidationError(f"Invalid executor vm_id '{cfg.vm_id}'.")
     if not cfg.agent_token:
-        raise ValidationError("Orchestrator agent_token must not be empty.")
+        raise ValidationError("Executor agent_token must not be empty.")
     if not _BACKEND_URL_RE.match(cfg.backend_url):
         raise ValidationError(
             f"Invalid backend_url '{cfg.backend_url}': must start with http:// or https://."

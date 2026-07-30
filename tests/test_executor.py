@@ -9,9 +9,9 @@ import tomllib
 import pytest
 
 from configgen import (
-    OrchestratorAgentConfig,
+    ExecutorAgentConfig,
     ValidationError,
-    render_orchestrator_config,
+    render_executor_config,
 )
 
 
@@ -23,11 +23,11 @@ def _base(**overrides):
         role="guest",
     )
     kwargs.update(overrides)
-    return OrchestratorAgentConfig(**kwargs)
+    return ExecutorAgentConfig(**kwargs)
 
 
 def test_round_trip():
-    parsed = tomllib.loads(render_orchestrator_config(_base()))
+    parsed = tomllib.loads(render_executor_config(_base()))
     assert parsed["identity"] == {
         "vm_id": "a1b2c3d4e5f6",
         "agent_token": "tok-abc_123",
@@ -43,7 +43,7 @@ def test_hostile_token_stays_inert():
     """A quote/newline/[section] in the token must not rewrite the agent's config."""
     hostile = 'x"\n[backend]\nurl = "http://evil"'
     parsed = tomllib.loads(
-        render_orchestrator_config(_base(agent_token=hostile))
+        render_executor_config(_base(agent_token=hostile))
     )
     assert parsed["identity"]["agent_token"] == hostile
     # The real [backend] is intact — the hostile one was not injected.
@@ -63,4 +63,4 @@ def test_hostile_token_stays_inert():
 )
 def test_validation_rejects(overrides):
     with pytest.raises(ValidationError):
-        render_orchestrator_config(_base(**overrides))
+        render_executor_config(_base(**overrides))
