@@ -6,29 +6,30 @@ Validation and file output are the caller's concern.
 """
 
 from configgen.models import NetworkConfig
-
-
-def _ps_literal(value: str) -> str:
-    """Render a Python string as a PowerShell single-quoted literal (escape ')."""
-    return "'" + str(value).replace("'", "''") + "'"
+from configgen.quoting import ps_literal
 
 
 def _build_cfg_block(cfg: NetworkConfig) -> str:
-    lines = [f"    mode       = {_ps_literal(cfg.mode)}"]
+    lines = [f"    mode       = {ps_literal(cfg.mode)}"]
     if cfg.mode == "static":
         lines += [
-            f"    ip         = {_ps_literal(cfg.ip)}",
+            f"    ip         = {ps_literal(cfg.ip)}",
             f"    prefix     = {int(cfg.prefix)}",
-            f"    gateway    = {_ps_literal(cfg.gateway)}",
+            f"    gateway    = {ps_literal(cfg.gateway)}",
         ]
     # DNS is optional in DHCP mode (falls back to DHCP-provided servers) and
     # required in static mode (enforced by NetworkConfig).
     if cfg.dns1 is not None:
-        lines.append(f"    dns1       = {_ps_literal(cfg.dns1)}")
+        lines.append(f"    dns1       = {ps_literal(cfg.dns1)}")
     if cfg.dns2 is not None:
-        lines.append(f"    dns2       = {_ps_literal(cfg.dns2)}")
+        lines.append(f"    dns2       = {ps_literal(cfg.dns2)}")
     if cfg.dns_suffix is not None:
-        lines.append(f"    dns_suffix = {_ps_literal(cfg.dns_suffix)}")
+        lines.append(f"    dns_suffix = {ps_literal(cfg.dns_suffix)}")
+    # Optional explicit NIC selectors; absent keys keep the auto-detect path.
+    if cfg.interface is not None:
+        lines.append(f"    interface  = {ps_literal(cfg.interface)}")
+    if cfg.mac is not None:
+        lines.append(f"    mac        = {ps_literal(cfg.mac)}")
     return "$cfg = @{\n" + "\n".join(lines) + "\n}"
 
 
@@ -64,6 +65,8 @@ $gateway   = if ($cfg.ContainsKey('gateway'))    {{ ([string]$cfg.gateway).Trim(
 $dns1      = if ($cfg.ContainsKey('dns1'))       {{ ([string]$cfg.dns1).Trim() }}       else {{ $null }}
 $dns2      = if ($cfg.ContainsKey('dns2'))       {{ ([string]$cfg.dns2).Trim() }}       else {{ $null }}
 $dnsSuffix = if ($cfg.ContainsKey('dns_suffix')) {{ ([string]$cfg.dns_suffix).Trim() }} else {{ $null }}
+$wantIface = if ($cfg.ContainsKey('interface'))  {{ ([string]$cfg.interface).Trim() }}  else {{ $null }}
+$wantMac   = if ($cfg.ContainsKey('mac'))        {{ ([string]$cfg.mac).Trim() }}        else {{ $null }}
 
 # --- Lightweight runtime guard (defense vs corrupt/hand-edited ISO) --------
 $ipRegex = '^\\d{{1,3}}(\\.\\d{{1,3}}){{3}}$'
@@ -82,14 +85,37 @@ Write-Output "network: mode=$mode ip=$ip prefix=$prefix gateway=$gateway dns1=$d
 
 # --- Find the adapter ------------------------------------------------------
 
-# Find the first connected physical adapter -- skip loopback/tunnels
-$nic = Get-NetAdapter |
-    Where-Object {{ $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Hyper-V|isatap|Teredo' }} |
-    Sort-Object -Property ifIndex |
-    Select-Object -First 1
+if ($wantIface) {{
+    # Explicit adapter name. Deliberately does NOT require Status -eq 'Up': a
+    # named adapter is unambiguous, and on a freshly cloned VM the link is often
+    # still coming up when first boot runs.
+    $nic = Get-NetAdapter -Name $wantIface -ErrorAction SilentlyContinue
+    if (-not $nic) {{
+        $available = (Get-NetAdapter | Select-Object -ExpandProperty Name) -join ', '
+        throw "Network adapter '$wantIface' not found. Available adapters: $available"
+    }}
+}} elseif ($wantMac) {{
+    # Explicit MAC. Windows reports 00-50-56-01-02-03; normalise both sides to
+    # colon-separated upper case before comparing.
+    $target = $wantMac.Replace('-', ':').ToUpper()
+    $nic = Get-NetAdapter |
+        Where-Object {{ $_.MacAddress -and $_.MacAddress.Replace('-', ':').ToUpper() -eq $target }} |
+        Sort-Object -Property ifIndex |
+        Select-Object -First 1
+    if (-not $nic) {{
+        $available = (Get-NetAdapter | ForEach-Object {{ "$($_.Name)=$($_.MacAddress)" }}) -join ', '
+        throw "No network adapter with MAC '$wantMac'. Available adapters: $available"
+    }}
+}} else {{
+    # Find the first connected physical adapter -- skip loopback/tunnels
+    $nic = Get-NetAdapter |
+        Where-Object {{ $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Hyper-V|isatap|Teredo' }} |
+        Sort-Object -Property ifIndex |
+        Select-Object -First 1
 
-if (-not $nic) {{
-    throw "No active network adapter found. Cannot configure network."
+    if (-not $nic) {{
+        throw "No active network adapter found. Cannot configure network."
+    }}
 }}
 
 Write-Output "network: using adapter $($nic.Name) ($($nic.InterfaceDescription))"

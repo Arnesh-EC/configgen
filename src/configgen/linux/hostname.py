@@ -5,10 +5,7 @@ applied on first boot via hostnamectl; the script does not reboot. Validation an
 file output are the caller's concern (see configgen.render_hostname and the CLI).
 """
 
-
-def _sh_literal(value: str) -> str:
-    """Render a Python string as a POSIX single-quoted shell literal (escape ')."""
-    return "'" + str(value).replace("'", "'\\''") + "'"
+from configgen.quoting import sh_literal
 
 
 # The script writes progress to stdout (captured by the runner into
@@ -44,7 +41,11 @@ echo "hostname: set to '$hostname' (no reboot -- runner owns it)."
 """
 
 
-def render(hostname: str) -> str:
-    """Return the hostname first-boot bash script for the given hostname."""
-    cfg_block = f"hostname={_sh_literal(hostname)}"
+def render(hostname: str, netbios_name: str | None = None) -> str:
+    """Return the hostname first-boot bash script for the given hostname.
+
+    ``netbios_name`` is accepted and ignored so a caller can pass one field set
+    to both platforms; NetBIOS names are a Windows concept.
+    """
+    cfg_block = f"hostname={sh_literal(hostname)}"
     return _SCRIPT_TEMPLATE.format(cfg_block=cfg_block)

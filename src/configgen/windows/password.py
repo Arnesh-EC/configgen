@@ -7,10 +7,7 @@ embedded plaintext -- the config ISO is not a secret store; treat the disc
 accordingly.
 """
 
-
-def _ps_literal(value: str) -> str:
-    """Render a Python string as a PowerShell single-quoted literal (escape ')."""
-    return "'" + str(value).replace("'", "''") + "'"
+from configgen.quoting import ps_literal
 
 
 # Progress goes to stdout (the runner captures it into firstboot.log); failures
@@ -56,8 +53,8 @@ def render(username: str, password: str) -> str:
     """Return the password-change first-boot PowerShell script for the given account."""
     cfg_block = (
         "$cfg = @{\n"
-        f"    username = {_ps_literal(username)}\n"
-        f"    password = {_ps_literal(password)}\n"
+        f"    username = {ps_literal(username)}\n"
+        f"    password = {ps_literal(password)}\n"
         "}"
     )
     return _SCRIPT_TEMPLATE.format(cfg_block=cfg_block)

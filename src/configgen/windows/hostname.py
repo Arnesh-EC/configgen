@@ -5,10 +5,7 @@ and applied on first boot (Rename-Computer with a registry fallback); the script
 does not reboot. Validation and file output are the caller's concern.
 """
 
-
-def _ps_literal(value: str) -> str:
-    """Render a Python string as a PowerShell single-quoted literal (escape ')."""
-    return "'" + str(value).replace("'", "''") + "'"
+from configgen.quoting import ps_literal
 
 
 # The apply-logic below is ported verbatim from the original FirstBoot.ps1
@@ -35,18 +32,27 @@ $ErrorActionPreference = 'Stop'
 {cfg_block}
 
 $hostname = $cfg.hostname.Trim()
+$netbiosOverride = if ($cfg.ContainsKey('netbios_name')) {{ ([string]$cfg.netbios_name).Trim() }} else {{ $null }}
 
 # --- Lightweight runtime guard (defense vs corrupt/hand-edited ISO) --------
-if ($hostname.Length -gt 15) {{ Write-Output "WARN: Hostname '$hostname' exceeds 15 chars -- NetBIOS name will be truncated." }}
+if (-not $netbiosOverride -and $hostname.Length -gt 15) {{ Write-Output "WARN: Hostname '$hostname' exceeds 15 chars -- NetBIOS name will be truncated." }}
 
 Write-Output "hostname: hostname=$hostname"
 
 # --- Apply hostname --------------------------------------------------------
 
-# NetBIOS computer name: max 15 chars, stored upper-case.
-$netbiosName = $hostname
-if ($netbiosName.Length -gt 15) {{ $netbiosName = $netbiosName.Substring(0, 15) }}
-$netbiosName = $netbiosName.ToUpper()
+# NetBIOS computer name: max 15 chars, stored upper-case. When the generator
+# supplied an explicit name it is used verbatim; otherwise the DNS hostname is
+# truncated, which can collide across a batch whose names differ only past the
+# 15th character.
+if ($netbiosOverride) {{
+    $netbiosName = $netbiosOverride.ToUpper()
+    Write-Output "hostname: netbios=$netbiosName (explicit)"
+}} else {{
+    $netbiosName = $hostname
+    if ($netbiosName.Length -gt 15) {{ $netbiosName = $netbiosName.Substring(0, 15) }}
+    $netbiosName = $netbiosName.ToUpper()
+}}
 
 if ($env:COMPUTERNAME -eq $netbiosName) {{
     Write-Output "hostname: hostname is already '$hostname' -- skipping rename."
@@ -56,8 +62,11 @@ if ($env:COMPUTERNAME -eq $netbiosName) {{
     # Try it, then VERIFY the pending name landed in the registry; if it did
     # not, write the name directly to the keys Windows reads at boot.
     try {{
-        Rename-Computer -NewName $hostname -Force -ErrorAction Stop
-        Write-Output "hostname: Rename-Computer invoked for '$hostname'."
+        # Rename with the NetBIOS name, not the DNS hostname: Rename-Computer
+        # rejects a name longer than 15 characters outright, so passing the full
+        # hostname would send every long name down the registry path.
+        Rename-Computer -NewName $netbiosName -Force -ErrorAction Stop
+        Write-Output "hostname: Rename-Computer invoked for '$netbiosName'."
     }} catch {{
         Write-Output "WARN: Rename-Computer failed: $($_.Exception.Message). Falling back to registry."
     }}
@@ -80,7 +89,13 @@ Write-Output "hostname: configuration applied (no reboot -- runner owns it)."
 """
 
 
-def render(hostname: str) -> str:
-    """Return the hostname first-boot PowerShell script for the given hostname."""
-    cfg_block = "$cfg = @{\n" + f"    hostname = {_ps_literal(hostname)}" + "\n}"
-    return _SCRIPT_TEMPLATE.format(cfg_block=cfg_block)
+def render(hostname: str, netbios_name: str | None = None) -> str:
+    """Return the hostname first-boot PowerShell script for the given hostname.
+
+    ``netbios_name`` overrides the 15-character NetBIOS name Windows would
+    otherwise derive by truncating ``hostname``.
+    """
+    lines = [f"    hostname = {ps_literal(hostname)}"]
+    if netbios_name is not None:
+        lines.append(f"    netbios_name = {ps_literal(netbios_name)}")
+    return _SCRIPT_TEMPLATE.format(cfg_block="$cfg = @{\n" + "\n".join(lines) + "\n}")

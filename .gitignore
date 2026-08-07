@@ -3,6 +3,11 @@ __pycache__/
 .venv/
 dist/
 *.egg-info/
-# generated config scripts
-*.sh
-*.ps1
+.pytest_cache/
+.ruff_cache/
+# Scripts rendered while poking at the library by hand. Test fixtures under
+# tests/ are checked in — tests/data/40-install-executor.ps1 is the golden copy
+# of PQC-Playground's asset that test_executor_install.py asserts byte-equality
+# against, so it must not be swept up by these patterns.
+/*.sh
+/*.ps1

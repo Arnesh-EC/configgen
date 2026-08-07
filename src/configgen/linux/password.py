@@ -7,10 +7,7 @@ and the CLI). The password is embedded plaintext -- the config ISO is not a secr
 store; treat the disc accordingly.
 """
 
-
-def _sh_literal(value: str) -> str:
-    """Render a Python string as a POSIX single-quoted shell literal (escape ')."""
-    return "'" + str(value).replace("'", "'\\''") + "'"
+from configgen.quoting import sh_literal
 
 
 # The script writes progress to stdout (captured by the runner into
@@ -49,7 +46,7 @@ echo "password: password changed for '$username' (no reboot -- runner owns it)."
 def render(username: str, password: str) -> str:
     """Return the password-change first-boot bash script for the given account."""
     cfg_block = "\n".join((
-        f"username={_sh_literal(username)}",
-        f"password={_sh_literal(password)}",
+        f"username={sh_literal(username)}",
+        f"password={sh_literal(password)}",
     ))
     return _SCRIPT_TEMPLATE.format(cfg_block=cfg_block)
